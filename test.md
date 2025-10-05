@@ -1,4 +1,4 @@
-# Azure Multi-Region Disaster Recovery & Business Continuity Design
+# # Azure Multi-Region Disaster Recovery & Business Continuity Design
 
 * **Primary Region: North Europe (northeurope) → DR Region: West Europe (westeurope)**
 * **Target resources: AKS, Azure Database for PostgreSQL (Flexible Server)** 
@@ -7,7 +7,7 @@
 * **Target SLA: RTO ≤ 30 minutes, RPO ≤ 15 minutes (tunable per workload)**
 
 
-# 1 — Executive summary & objectives
+# # 1 — Executive summary & objectives
 
 Objective: Provide a resilient, testable, and cost-aware multi-region DR architecture for workloads running in North Europe, with West Europe as the DR target. Achieve automated failover with measurable RTO ≤ 30 minutes and RPO ≤ 15 minutes for business-critical services.
 
@@ -21,7 +21,7 @@ Keep incremental cost moderate (warm-hot strategy) while meeting SLAs.
 
 Make the solution reproducible via IaC and documented for audit/compliance.
 
-**2 — Assumptions & constraints**
+# **2 — Assumptions & constraints**
 
 Current production is fully in North Europe. DR region will be West Europe (recommended Microsoft paired region pattern).
 
@@ -33,7 +33,7 @@ GitOps (ArgoCD/Flux) and IaC (Bicep/Terraform) are available for deployment auto
 
 Azure Front Door (Standard/Premium) preferred for global entry, health probes and fast failover.
 
-**3 — Design principles**
+# **3 — Design principles**
 
 Automate everything: failover, tests, notifications, failback.
 
@@ -47,7 +47,7 @@ Least privilege & secrets control: Key Vault, Managed Identities, RBAC.
 
 Cost awareness: keep DR scaled to minimum warm capacity required to meet RTO target; use reserved capacity for predictable savings where applicable.
 
-**4 — High-Level Design (HLD)**
+# **4 — High-Level Design (HLD)**
 
 Logical components & flow (summary):
 User traffic → Azure Front Door (global) → Primary AKS (North Europe).
@@ -57,7 +57,7 @@ Failover trigger: Front Door health probe failures or custom Azure Monitor alert
 
 Why this HLD? warm-hot balances cost vs RTO; automated promotion and pre-warmed compute shrinks time-to-service.
 
-**5 — Low-Level Design (LLD) — resource by resource**
+# **5 — Low-Level Design (LLD) — resource by resource**
 
 Each resource section below includes: recommended config, replication/failover mechanism, backup/retention, monitoring metrics, IaC/CLI snippet, and cost-optimization notes.
 
@@ -229,7 +229,7 @@ On failover: redeploy ARM templates from Git to DR ADF (or enable DR triggers if
 
 Alerts for failed pipeline runs, SHIR heartbeat missing, linked service connectivity issues.
 
-**6 — Networking, DNS & Security (LLD)**
+# **6 — Networking, DNS & Security (LLD)**
 **6.1 Network topology**
 
 VNets:
@@ -256,14 +256,16 @@ Network security: NSGs, Azure Firewall, restrict inbound only to Front Door / Ap
 
 Identity: use Managed Identities for AKS workloads to access Key Vault & Storage.
 
-7 — Backup, retention & data protection
+#** 7 — Backup, retention & data protection**
+
 Resource	Backup type	Retention (example)	Notes
 PostgreSQL	PITR + full backups	14 days (tune per policy)	GZRS storage recommended
 AKS PVs	Velero snapshots	7–14 days	Backups to GZRS
 VMs	Azure Backup + ASR replication	30 days	Use vault in DR
 ADF	Git	Continuous	Git is primary backup
 Key Vault	Soft delete	90 days	Purge protection on
-8 — Automation & failover runbooks 
+
+# **8 — Automation & failover runbooks **
 
 The runbooks below are written to be inserted into an on-call runbook platform (Confluence/RunDeck/Playbooks) and automatable by an Azure Logic App / Durable Function. Replace <PLACEHOLDER> values.
 
@@ -354,7 +356,7 @@ Scale NE cluster to production sizes.
 Decommission DR promotion (recreate pg-prod-rep-we as replica).
 Failback typically takes longer than failover and requires manual verification.
 
-9 — Monitoring, Alerts & SLOs
+**# 9 — Monitoring, Alerts & SLOs**
 Key metrics & thresholds
 
 Front Door backend health — alert when >3 failed probes in 30s.
@@ -373,7 +375,7 @@ RTO dashboard: show detection time → failover start → DB promote → traffic
 
 Replication dashboard: replication lag, last backup time, backup success.
 
-10 — DR test plan & cadence
+# **10 — DR test plan & cadence**
 Test	Frequency	Scope
 Automated smoke tests (no cutover)	Weekly	ArgoCD sync + small workloads in DR cluster
 Non-prod full failover test	Monthly	Simulated failover on staging environment
@@ -382,7 +384,7 @@ Full production failover & failback	Semi-annual	Complete runbook execution, fail
 
 Post-test deliverables: RTO/RPO measurements, incident report, runbook improvements.
 
-11 — Cost optimisation & tradeoffs
+# **11 — Cost optimisation & tradeoffs**
 Warm-Hot approach (recommended)
 
 Pros: Lower cost than active-active; achieves RTO ≤ 30m if pre-warmed & automated.
