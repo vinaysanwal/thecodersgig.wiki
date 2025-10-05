@@ -1,45 +1,13 @@
-Azure Multi-Region Disaster Recovery & Business Continuity Design
+# Azure Multi-Region Disaster Recovery & Business Continuity Design
 
-Primary Region: North Europe (northeurope) → DR Region: West Europe (westeurope)
-Target resources: AKS, Azure Database for PostgreSQL (Flexible Server), Azure Virtual Machines (ASR), Azure Data Factory (ADF)
-Strategy: Warm-Hot Standby with automated failover (GitOps + IaC)
-Target SLA: RTO ≤ 30 minutes, RPO ≤ 15 minutes (tunable per workload)
+* **Primary Region: North Europe (northeurope) → DR Region: West Europe (westeurope)**
+* **Target resources: AKS, Azure Database for PostgreSQL (Flexible Server)** 
+* **Azure Virtual Machines (ASR), Azure Data Factory (ADF)****
+* **Strategy: Warm-Hot Standby with automated failover (GitOps + IaC)**
+* **Target SLA: RTO ≤ 30 minutes, RPO ≤ 15 minutes (tunable per workload)**
 
-This document is written to be GitHub / GitLab Wiki friendly (drop straight into a README.md or wiki page). It provides a FAANG-style, production-ready High-Level Design (HLD) and Low-Level Design (LLD), with actionable runbooks, IaC/CLI snippets, monitoring, testing plan, cost tradeoffs, and a prioritized implementation checklist.
 
-Table of contents
-
-Executive summary & objectives
-
-Assumptions, constraints & region choice
-
-Design principles & strategy overview
-
-High-Level Design (HLD) — architecture & data flows
-
-Low-Level Design (LLD) — per-resource (AKS, PostgreSQL, VMs, ADF)
-
-Networking, DNS & security (LLD)
-
-Backup, retention & data protection (LLD)
-
-Automation & failover runbooks (full step-by-step)
-
-Monitoring, alerts & SLOs
-
-DR testing plan & cadence (drills)
-
-Cost optimisation & tradeoffs
-
-GitHub / GitLab Wiki / repo structure (templates)
-
-Roles, responsibilities & escalation matrix
-
-Implementation checklist & phased plan
-
-Appendix: CLI / Bicep snippets, smoke tests, references
-
-1 — Executive summary & objectives
+# 1 — Executive summary & objectives
 
 Objective: Provide a resilient, testable, and cost-aware multi-region DR architecture for workloads running in North Europe, with West Europe as the DR target. Achieve automated failover with measurable RTO ≤ 30 minutes and RPO ≤ 15 minutes for business-critical services.
 
@@ -53,7 +21,7 @@ Keep incremental cost moderate (warm-hot strategy) while meeting SLAs.
 
 Make the solution reproducible via IaC and documented for audit/compliance.
 
-2 — Assumptions & constraints
+**2 — Assumptions & constraints**
 
 Current production is fully in North Europe. DR region will be West Europe (recommended Microsoft paired region pattern).
 
@@ -65,7 +33,7 @@ GitOps (ArgoCD/Flux) and IaC (Bicep/Terraform) are available for deployment auto
 
 Azure Front Door (Standard/Premium) preferred for global entry, health probes and fast failover.
 
-3 — Design principles
+**3 — Design principles**
 
 Automate everything: failover, tests, notifications, failback.
 
@@ -79,7 +47,7 @@ Least privilege & secrets control: Key Vault, Managed Identities, RBAC.
 
 Cost awareness: keep DR scaled to minimum warm capacity required to meet RTO target; use reserved capacity for predictable savings where applicable.
 
-4 — High-Level Design (HLD)
+**4 — High-Level Design (HLD)**
 
 Logical components & flow (summary):
 User traffic → Azure Front Door (global) → Primary AKS (North Europe).
@@ -89,16 +57,16 @@ Failover trigger: Front Door health probe failures or custom Azure Monitor alert
 
 Why this HLD? warm-hot balances cost vs RTO; automated promotion and pre-warmed compute shrinks time-to-service.
 
-5 — Low-Level Design (LLD) — resource by resource
+**5 — Low-Level Design (LLD) — resource by resource**
 
 Each resource section below includes: recommended config, replication/failover mechanism, backup/retention, monitoring metrics, IaC/CLI snippet, and cost-optimization notes.
 
-5.1 AKS (Azure Kubernetes Service)
-5.1.1 Purpose
+**5.1 AKS (Azure Kubernetes Service)**
+**5.1.1 Purpose**
 
 Host stateless application services and sidecars (ingress, cert manager). Minimize downtime during region failover.
 
-5.1.2 Configuration (Primary — North Europe)
+**5.1.2 Configuration (Primary — North Europe)**
 
 Cluster name: aks-prod-ne
 
@@ -118,7 +86,7 @@ Storage: Azure Files Premium for shared volumes; Managed Disks (SSD) for PVs.
 
 GitOps: ArgoCD connected to git://repo/infra/apps/prod (branch main).
 
-5.1.3 Configuration (DR — West Europe)
+**5.1.3 Configuration (DR — West Europe)**
 
 Cluster name: aks-prod-we
 
@@ -126,25 +94,25 @@ Keep nodepools present but scaled to minimal warm: system=1, app=1 (or ~20–30%
 
 Autoscaler configured to scale up rapidly (max aligned to production needs).
 
-5.1.4 Failover approach
+**5.1.4 Failover approach**
 
 DR cluster pre-provisioned and registered with ArgoCD.
 
 On failover: scale DR nodepools to expected counts, ensure ACR geo-replicated images available, ArgoCD auto-sync applies manifests, service readiness checks pass.
 
-5.1.5 Backup & persistence
+**5.1.5 Backup & persistence**
 
 Use Velero (or AKS Backup) to snapshot PVs daily; store in GZRS.
 
 Secrets in Key Vault (not in cluster). Use External Secrets operator (pulls from Key Vault).
 
-5.1.6 Monitoring & SLOs
+**5.1.6 Monitoring & SLOs**
 
 Metrics: node readiness, pod restarts, pod startup latency, image pull time.
 
 Alerts: UnavailableNodes > 0 for >2 minutes; ImagePullBackOff events.
 
-5.1.7 IaC / CLI samples (skeleton)
+**5.1.7 IaC / CLI samples (skeleton)**
 # scale DR app pool (example)
 az aks nodepool scale \
   --resource-group rg-prod-we \
@@ -155,16 +123,16 @@ az aks nodepool scale \
 
 Bicep skeleton for AKS nodepool omitted here for brevity — include module aks.bicep parameterized by region and node counts.
 
-5.1.8 Cost optimization
+**5.1.8 Cost optimization**
 
 Keep DR app pool minimal, use auto-scale. Pre-pull images (DaemonSet) to reduce startup time. Use spot for noncritical workloads.
 
-5.2 Azure Database for PostgreSQL — Flexible Server
-5.2.1 Purpose
+**5.2 Azure Database for PostgreSQL — Flexible Server**
+**5.2.1 Purpose**
 
 Primary transactional datastore.
 
-5.2.2 Configuration (Primary — North Europe)
+**5.2.2 Configuration (Primary — North Europe)**
 
 Resource name: pg-prod-ne
 
@@ -176,13 +144,13 @@ Storage: 512 GB (adjust by metrics), auto storage increase enabled.
 
 Backups: PITR enabled (14 days default; tune per policy). Backups stored GZRS for cross-region durability.
 
-5.2.3 Replication (DR — West Europe)
+**5.2.3 Replication (DR — West Europe**)
 
 Create cross-region read replica: pg-prod-rep-we. This is asynchronous physical replication → RPO determined by replication lag.
 
 Replica sizing: start with smaller SKU (GP_Gen5_2) for cost savings, ensure promotion time tested.
 
-5.2.4 Failover & promotion
+**5.2.4 Failover & promotion**
 
 Promote replica via CLI/automation:
 
@@ -193,76 +161,76 @@ az postgres flexible-server replica promote \
 
 After promotion, update Key Vault connection strings and trigger app reload.
 
-5.2.5 Backups & PITR
+**5.2.5 Backups & PITR**
 
 Enable PITR; schedule full backups as per RPO/RTO requirements.
 
-5.2.6 Monitoring & alerts
+**5.2.6 Monitoring & alerts**
 
 Monitor replication lag (pg_stat_replication or Azure metric). Alert if lag > 15 minutes (business threshold).
 
 Monitor CPU, I/O, and storage.
 
-5.2.7 Cost optimization & tradeoffs
+**5.2.7 Cost optimization & tradeoffs**
 
 Replica cost vs RPO: smaller replica reduces cost but increases risk if it can’t catch up quickly.
 
 For RPO ≈ 0, you need synchronous or application-level replication (not natively available for Flexible Server across regions) — consider VM-based PostgreSQL cluster (Patroni) at higher cost.
 
-5.3 Azure Virtual Machines (IaaS) — ASR
-5.3.1 Purpose
+**5.3 Azure Virtual Machines (IaaS) — ASR**
+**5.3.1 Purpose**
 
 Legacy or infra VMs that cannot be containerized.
 
-5.3.2 Configuration & replication
+**5.3.2 Configuration & replication**
 
 Use Azure Site Recovery (ASR) to replicate critical VMs from northeurope → westeurope.
 
 Create Recovery Services Vault in DR RG, configure replication policies, map networks, and create Recovery Plans grouping VMs in start order.
 
-5.3.3 Failover orchestration
+**5.3.3 Failover orchestration**
 
 Use ASR Recovery Plan to perform orchestration (start DB VM(s) first then app/others) and run post-script actions (mount disks, start services).
 
 Test failover using ASR test failover capability.
 
-5.3.4 Backups
+**5.3.4 Backups**
 
 Use Azure Backup for VM backup (daily incremental + weekly full) in addition to ASR if long retention required.
 
-5.3.5 Monitoring & alerts
+**5.3.5 Monitoring & alerts**
 
 Monitor ASR replication health and RPO per VM. Alert on replication health or on increased replication window.
 
-5.3.6 Cost optimization
+**5.3.6 Cost optimization**
 
 Only protect critical VMs via ASR; noncritical VMs use image + redeploy pattern for DR (faster and cheaper reproduction).
 
-5.4 Azure Data Factory (ADF)
-5.4.1 Purpose
+**5.4 Azure Data Factory (ADF)**
+**5.4.1 Purpose**
 
 Orchestrate ETL/ELT and data movement pipelines.
 
-5.4.2 Setup
+**5.4.2 Setup**
 
 Primary: adf-prod-ne linked to Git (Azure Repos/GitHub).
 
 DR: adf-prod-we exists and links to same Git repository. Keep triggers disabled on DR until failover (or run DR pipelines in read-only validation).
 
-5.4.3 Self-Hosted Integration Runtime (SHIR)
+**5.4.3 Self-Hosted Integration Runtime (SHIR)**
 
 If SHIR is required for on-prem or private connectivity, run at least 2 SHIR nodes in DR region (or protect SHIR VM via ASR). Ensure SHIR can be registered to DR ADF instance.
 
-5.4.4 Failover & restore
+**5.4.4 Failover & restore**
 
 On failover: redeploy ARM templates from Git to DR ADF (or enable DR triggers if preconfigured). Update linked services/secrets to use DR Key Vault endpoints.
 
-5.4.5 Monitoring & alerts
+**5.4.5 Monitoring & alerts**
 
 Alerts for failed pipeline runs, SHIR heartbeat missing, linked service connectivity issues.
 
-6 — Networking, DNS & Security (LLD)
-6.1 Network topology
+**6 — Networking, DNS & Security (LLD)**
+**6.1 Network topology**
 
 VNets:
 
@@ -274,13 +242,13 @@ Hub & Spoke: use a hub VNet per region for common services (firewall, NAT, monit
 
 Private Endpoints: Use private endpoints for Postgres, Storage, Key Vault.
 
-6.2 Global traffic & DNS
+**6.2 Global traffic & DNS**
 
 Azure Front Door (Std/Premium) as global ingress. Configure backend pools: ne priority=1, we priority=2. Health probes: 10s interval, 3 probes threshold → ~30s cutover.
 
 Use Azure Private DNS for Private Link zones and link to VNets.
 
-6.3 Security
+**6.3 Security**
 
 Key Vault: soft-delete & purge protection; separate vault per region or replicate secrets via runbook.
 
@@ -295,7 +263,7 @@ AKS PVs	Velero snapshots	7–14 days	Backups to GZRS
 VMs	Azure Backup + ASR replication	30 days	Use vault in DR
 ADF	Git	Continuous	Git is primary backup
 Key Vault	Soft delete	90 days	Purge protection on
-8 — Automation & failover runbooks (FAANG-grade step-by-step)
+8 — Automation & failover runbooks 
 
 The runbooks below are written to be inserted into an on-call runbook platform (Confluence/RunDeck/Playbooks) and automatable by an Azure Logic App / Durable Function. Replace <PLACEHOLDER> values.
 
@@ -433,121 +401,3 @@ Use Reserved Instances / Savings Plans for predictable base capacity.
 
 Estimated delta: Expect ~20–35% incremental cost vs pure cold-standby; far less than full active-active.
 
-12 — GitHub / GitLab Wiki & repository layout (FAANG-ready)
-/infrastructure
-  /bicep
-    aks.bicep
-    postgres.bicep
-    asr.bicep
-    adf.bicep
-  /scripts
-    failover/
-      promote_postgres.sh
-      update_keyvault.sh
-      scale_aks.sh
-      frontdoor_switch_arm.json
-    smoke_tests/
-      smoke_http.sh
-      smoke_db.sh
-/docs
-  README.md            # This document (canonical)
-  runbooks/
-    failover.md
-    failback.md
-  dr-drills/
-    monthly.md
-  architecture/
-    hld.png
-    lld.png
-
-README.md / Wiki template
-
-At top of wiki page include:
-
-Purpose, owner, contact, last updated, link to runbooks, diagrams (SVG/PNG).
-
-Clear Quick Start: three actions to validate readiness (ACR replication check, replica lag check, ArgoCD sync status).
-
-13 — Roles & responsibilities (sample)
-
-Cloud Platform / SRE — owns runbooks, failover automation, Front Door config, AKS clusters.
-
-DBA — owns PostgreSQL replication, promotion validation, data integrity checks.
-
-Data Engineering — owns ADF pipeline recovery & SHIR readiness.
-
-Security — Key Vault, secrets rotation, and RBAC.
-
-On-call / PagerDuty — triggers and owns incident response communication.
-
-Escalation matrix: list phone/pager/Teams for on-call SRE, DBA, infra lead.
-
-14 — Implementation plan & checklist (phased)
-Phase 0 — Prep (1–2 weeks)
-
-Inventory & tag resources (DR-Tier: Critical/Standard/Low).
-
-Set up Key Vault policy and managed identities.
-
-Baseline metrics & current RTO/RPO.
-
-Phase 1 — Foundation (2–3 weeks)
-
-Deploy DR AKS cluster skeleton via IaC.
-
-Enable ACR Premium & geo-replication.
-
-Create PostgreSQL read replica in West Europe.
-
-Configure ASR for critical VMs.
-
-Phase 2 — Automation (1–2 weeks)
-
-Implement Logic App / Durable Function orchestrator with steps: DB promote → Key Vault update → AKS scale → Front Door switch → smoke tests.
-
-Create CI pipeline tests for smoke suite.
-
-Phase 3 — Validate & Harden (ongoing)
-
-Monthly test cycles, quarterly partial failovers, semiannual full runbooks.
-
-Postmortems and runbook improvements.
-
-15 — Appendix
-A — Sample smoke tests (bash)
-# HTTP health
-curl -fsS --max-time 5 https://app.example.com/health || exit 1
-
-# DB transaction
-psql "<connstring>" -c "BEGIN; INSERT INTO dr_check(id, created) VALUES ('test-$(date +%s)', now()); SELECT count(*) FROM dr_check; ROLLBACK;"
-
-B — Key CLI commands (summary)
-
-ACR geo-replication:
-
-az acr update --name <acr> --sku Premium
-az acr replication create --registry <acr> --location westeurope --name rep-we
-
-
-Create postgres replica:
-
-az postgres flexible-server replica create --name pg-prod-rep-we --resource-group rg-prod-we --source-server pg-prod-ne --location westeurope
-
-
-Promote replica:
-
-az postgres flexible-server replica promote --name pg-prod-rep-we --resource-group rg-prod-we
-
-
-Scale AKS nodepool:
-
-az aks nodepool scale --resource-group rg-prod-we --cluster-name aks-prod-we --name app --node-count 6
-
-
-Update Key Vault secret:
-
-az keyvault secret set --vault-name kv-prod-we --name DbConnectionString --value "<conn-string>"
-
-C — Example Bicep snippets
-
-(Provide modular Bicep files per resource; include parameters: location, nodeCounts, sku. — Omitted here for brevity; recommend creating bicep/modules/aks.bicep, postgres.bicep, asr.bicep.)
